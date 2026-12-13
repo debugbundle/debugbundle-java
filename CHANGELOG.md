@@ -4,6 +4,10 @@ All notable changes to this project will be documented in this file.
 
 ## [Unreleased]
 
+## [3.3.0] - 2026-12-13
+
+- Add server-side security decisions with an identity-free mode. Redact security source secrets and reference keys in telemetry.
+
 ## [3.2.0] - 2026-11-25
 
 - Add exact-key privacy to capture and web relays and expose it in Spring Boot configuration.

@@ -22,6 +22,9 @@ class TelemetryPrivacyTest {
     void protocolIdentitiesArePreservedOnlyIfTheirValuesAreSafe() {
         assertThat(TelemetryPrivacy.hasSafeEventIdentity(Map.of("correlation", Map.of("session_id", "trace-123")), Set.of())).isTrue();
         assertThat(TelemetryPrivacy.hasSafeEventIdentity(Map.of("correlation", Map.of("trace_id", "dbundle_proj_SYNTHETIC_SECRET")), Set.of())).isFalse();
+        assertThat(TelemetryPrivacy.hasSafeEventIdentity(Map.of("correlation", Map.of("trace_id", "dbundle_sec_SYNTHETIC_SECRET")), Set.of())).isFalse();
+        assertThat(TelemetryPrivacy.hasSafeEventIdentity(Map.of("sdk_name", "referenceKey=" + "2".repeat(64)), Set.of())).isFalse();
+        assertThat(TelemetryPrivacy.protect(Map.of("referenceKey", "2".repeat(64)), Set.of())).isEqualTo(Map.of("referenceKey", "[REDACTED]"));
         assertThat(TelemetryPrivacy.hasSafeEventIdentity(Map.of("sdk_name", "password=SYNTHETIC_SECRET"), Set.of())).isFalse();
     }
 

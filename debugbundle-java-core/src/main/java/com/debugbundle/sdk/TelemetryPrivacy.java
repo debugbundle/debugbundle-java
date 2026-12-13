@@ -28,13 +28,13 @@ public final class TelemetryPrivacy {
     private static final int MAX_CUSTOM_KEY_LENGTH = 64;
     private static final List<String> FIELDS = List.of(
             "password", "secret", "token", "api_key", "apikey", "access_token", "refresh_token",
-            "private_key", "accessToken", "refreshToken", "privateKey", "clientSecret", "passwd", "card_number", "credit_card", "cvv", "cvc", "pin", "expiry",
+            "private_key", "reference_key", "accessToken", "refreshToken", "privateKey", "referenceKey", "clientSecret", "passwd", "card_number", "credit_card", "cvv", "cvc", "pin", "expiry",
             "phone", "bearer", "session_id", "otp", "verification_code", "authorization", "cookie",
             "ssn", "client_secret", "x_api_key", "set_cookie", "proxy_authorization"
     );
     private static final Pattern HEADER = Pattern.compile("\\b(Authorization|Proxy-Authorization|Cookie|Set-Cookie)\\s*:\\s*[^\\r\\n]*", Pattern.CASE_INSENSITIVE);
     private static final Pattern BEARER = Pattern.compile("\\b(Bearer|Basic)\\s+[A-Za-z0-9._~+/-]{6,}", Pattern.CASE_INSENSITIVE);
-    private static final Pattern TOKEN = Pattern.compile("\\bdbundle_(?:proj|mem|probe|agent|invite|org_invite|org_transfer)_[A-Za-z0-9_-]+\\b");
+    private static final Pattern TOKEN = Pattern.compile("\\bdbundle_(?:proj|mem|sec|probe|agent|invite|org_invite|org_transfer)_[A-Za-z0-9_-]+\\b");
     private static final Pattern PEM = Pattern.compile("-----BEGIN (?:RSA |EC |OPENSSH )?PRIVATE KEY-----[\\s\\S]*?-----END (?:RSA |EC |OPENSSH )?PRIVATE KEY-----", Pattern.CASE_INSENSITIVE);
     private static final Pattern PEM_START = Pattern.compile("-----BEGIN (?:RSA |EC |OPENSSH )?PRIVATE KEY-----", Pattern.CASE_INSENSITIVE);
     private static final Pattern URL = Pattern.compile("\\bhttps?://[^\\s<>\"']+", Pattern.CASE_INSENSITIVE);

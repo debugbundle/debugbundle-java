@@ -20,6 +20,14 @@ public final class DebugBundle {
     private static final AtomicReference<Thread.UncaughtExceptionHandler> PREVIOUS_UNCAUGHT = new AtomicReference<>();
     private static final AtomicReference<Thread.UncaughtExceptionHandler> INSTALLED_UNCAUGHT = new AtomicReference<>();
 
+    public static SecurityEvents security() {
+        return new SecurityEvents();
+    }
+
+    public static SecurityEvents security(String key, int version, String tenant) {
+        return new SecurityEvents(key, version, tenant);
+    }
+
     private DebugBundle() {
     }
 

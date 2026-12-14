@@ -45,7 +45,9 @@ public class DebugBundleServletFilter extends OncePerRequestFilter {
             filterChain.doFilter(request, response);
         } catch (RuntimeException | ServletException | IOException error) {
             if (request.getAttribute(DebugBundleRequestAttributes.EXCEPTION_CAPTURED) == null) {
-                safeCaptureException(error, buildContext(request, response, startedAt));
+                if (!DebugBundleExceptionResolver.isClientHttpError(error)) {
+                    safeCaptureException(error, buildContext(request, response, startedAt));
+                }
                 request.setAttribute(DebugBundleRequestAttributes.EXCEPTION_CAPTURED, Boolean.TRUE);
             }
             throw error;

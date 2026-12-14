@@ -1,6 +1,6 @@
 # debugbundle-java
 
-Patch 3.1.4 preserves application hook redaction under optional-evidence limits and complete validation. Public capture APIs and event schemas remain compatible.
+Patch 3.3.1 skips capturing routine 4xx HTTP exceptions as `backend_exception` in Spring Boot and JAX-RS adapters while preserving 5xx and uncaught failure capture. Public capture APIs and event schemas remain compatible.
 
 Java SDK, servlet adapters, and Spring Boot starter for DebugBundle.
 

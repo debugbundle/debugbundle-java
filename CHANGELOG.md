@@ -4,6 +4,10 @@ All notable changes to this project will be documented in this file.
 
 ## [Unreleased]
 
+## [3.3.1] - 2026-12-14
+
+- Skip capturing routine 4xx HTTP exceptions (`ErrorResponse`/`ResponseStatusException`, `@ResponseStatus(4xx)`, and 4xx `WebApplicationException`) as `backend_exception` in Spring Boot and Jakarta/Javax JAX-RS adapters so expected 4xx traffic flows through `request_event` and project capture policy while preserving 5xx and uncaught server failure capture.
+
 ## [3.3.0] - 2026-12-13
 
 - Add server-side security decisions with an identity-free mode. Redact security source secrets and reference keys in telemetry.

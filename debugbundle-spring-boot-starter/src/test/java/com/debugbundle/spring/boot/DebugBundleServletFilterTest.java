@@ -2,6 +2,7 @@ package com.debugbundle.spring.boot;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatCode;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import com.debugbundle.sdk.DebugBundleClient;
 import com.debugbundle.sdk.DebugBundleConfig;
@@ -17,9 +18,11 @@ import java.util.Optional;
 import java.util.concurrent.CompletableFuture;
 import java.util.function.Supplier;
 import org.junit.jupiter.api.Test;
+import org.springframework.http.HttpStatus;
 import org.springframework.mock.web.MockFilterChain;
 import org.springframework.mock.web.MockHttpServletRequest;
 import org.springframework.mock.web.MockHttpServletResponse;
+import org.springframework.web.server.ResponseStatusException;
 import org.springframework.web.servlet.HandlerMapping;
 
 class DebugBundleServletFilterTest {
@@ -67,10 +70,28 @@ class DebugBundleServletFilterTest {
         assertThat(response.getStatus()).isEqualTo(200);
     }
 
+    @Test
+    void filterSkipsCaptureExceptionFor4xxResponseStatusExceptionWhileStillCapturingRequest() {
+        RecordingClient client = new RecordingClient();
+        DebugBundleServletFilter filter = new DebugBundleServletFilter(client);
+        MockHttpServletRequest request = new MockHttpServletRequest("GET", "/orders/missing");
+        MockHttpServletResponse response = new MockHttpServletResponse();
+        response.setStatus(404);
+
+        assertThatThrownBy(() -> filter.doFilter(request, response, (req, res) -> {
+            throw new ResponseStatusException(HttpStatus.NOT_FOUND, "not found");
+        })).isInstanceOf(ResponseStatusException.class);
+
+        assertThat(client.capturedExceptions).isEmpty();
+        assertThat(client.capturedRequests).hasSize(1);
+        assertThat(client.endedScopes).hasSize(1);
+    }
+
     private static final class RecordingClient implements DebugBundleClient {
         private final List<Map<String, Object>> begunRequests = new ArrayList<>();
         private final List<DebugBundleRequestScope> endedScopes = new ArrayList<>();
         private final List<Map<String, Object>> capturedRequests = new ArrayList<>();
+        private final List<Throwable> capturedExceptions = new ArrayList<>();
         private DebugBundleRequestScope begunScope;
 
         @Override
@@ -84,6 +105,7 @@ class DebugBundleServletFilterTest {
 
         @Override
         public void captureException(Throwable error, Map<String, Object> context) {
+            capturedExceptions.add(error);
         }
 
         @Override

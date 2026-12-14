@@ -17,9 +17,12 @@ import java.util.Optional;
 import java.util.concurrent.CompletableFuture;
 import java.util.function.Supplier;
 import org.junit.jupiter.api.Test;
+import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.mock.web.MockHttpServletRequest;
 import org.springframework.mock.web.MockHttpServletResponse;
+import org.springframework.web.bind.annotation.ResponseStatus;
+import org.springframework.web.server.ResponseStatusException;
 
 class DebugBundleWebErrorAdaptersTest {
     @Test
@@ -55,6 +58,48 @@ class DebugBundleWebErrorAdaptersTest {
         assertThat(resolver.resolveException(
                 request, null, null, new RuntimeException("failed"))).isNull();
         assertThat(request.getAttribute(DebugBundleRequestAttributes.EXCEPTION_CAPTURED)).isEqualTo(Boolean.TRUE);
+    }
+
+    @Test
+    void exceptionResolverSkipsRoutine4xxSpringHttpExceptionsButCaptures5xx() {
+        RecordingClient client = new RecordingClient(false);
+        DebugBundleExceptionResolver resolver = new DebugBundleExceptionResolver(client);
+
+        for (Exception clientError : List.of(
+                new ResponseStatusException(HttpStatus.NOT_FOUND, "missing"),
+                new ResponseStatusException(HttpStatus.BAD_REQUEST, "invalid"),
+                new ResponseStatusException(HttpStatus.TOO_MANY_REQUESTS, "rate limited"),
+                new AnnotatedNotFoundException("missing resource")
+        )) {
+            MockHttpServletRequest request = new MockHttpServletRequest("GET", "/orders/missing");
+            MockHttpServletResponse response = new MockHttpServletResponse();
+            assertThat(resolver.resolveException(request, response, new Object(), clientError)).isNull();
+            assertThat(request.getAttribute(DebugBundleRequestAttributes.EXCEPTION_CAPTURED)).isEqualTo(Boolean.TRUE);
+        }
+        assertThat(client.exceptions).isEmpty();
+        assertThat(DebugBundleExceptionResolver.isClientHttpError(null)).isFalse();
+
+        Exception serverStatusError = new ResponseStatusException(HttpStatus.SERVICE_UNAVAILABLE, "downstream down");
+        Exception annotatedServerError = new AnnotatedServerErrorException("broken");
+        MockHttpServletRequest serverReq1 = new MockHttpServletRequest("GET", "/orders/503");
+        MockHttpServletRequest serverReq2 = new MockHttpServletRequest("GET", "/orders/500");
+        assertThat(resolver.resolveException(serverReq1, new MockHttpServletResponse(), new Object(), serverStatusError)).isNull();
+        assertThat(resolver.resolveException(serverReq2, new MockHttpServletResponse(), new Object(), annotatedServerError)).isNull();
+        assertThat(client.exceptions).containsExactly(serverStatusError, annotatedServerError);
+    }
+
+    @ResponseStatus(HttpStatus.NOT_FOUND)
+    private static final class AnnotatedNotFoundException extends RuntimeException {
+        private AnnotatedNotFoundException(String message) {
+            super(message);
+        }
+    }
+
+    @ResponseStatus(HttpStatus.INTERNAL_SERVER_ERROR)
+    private static final class AnnotatedServerErrorException extends RuntimeException {
+        private AnnotatedServerErrorException(String message) {
+            super(message);
+        }
     }
 
     @Test

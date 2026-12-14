@@ -63,7 +63,7 @@ class DebugBundleJaxrsAdapterTest {
     }
 
     @Test
-    void exceptionMapperCapturesThrowableAndPreservesWebApplicationStatus() throws Exception {
+    void exceptionMapperSkips4xxWebApplicationExceptionAndCaptures5xxAndServerFailures() throws Exception {
         RecordingClient client = new RecordingClient();
         DebugBundleExceptionMapper mapper = new DebugBundleExceptionMapper(client);
         injectContext(mapper, "request", request("POST"));
@@ -74,18 +74,25 @@ class DebugBundleJaxrsAdapterTest {
         )));
         injectContext(mapper, "resourceInfo", resourceInfo(PatientResource.class, "show"));
 
-        Response response = mapper.toResponse(new WebApplicationException(Response.status(404).build()));
+        Response notFound = mapper.toResponse(new WebApplicationException(Response.status(404).build()));
+        assertThat(notFound.getStatus()).isEqualTo(404);
+        assertThat(client.capturedExceptions).isEmpty();
 
-        assertThat(response.getStatus()).isEqualTo(404);
+        Response unavailable = mapper.toResponse(new WebApplicationException(Response.status(503).build()));
+        assertThat(unavailable.getStatus()).isEqualTo(503);
         assertThat(client.capturedExceptions).hasSize(1);
         assertThat(client.capturedContexts.get(0))
                 .containsEntry("path", "/patients/42")
                 .containsEntry("trace_id", "trace-123")
                 .containsEntry("request_id", "corr-123")
-            .containsEntry("response_status", 404)
-            .containsEntry("route_template", "/patients/{id}")
-            .containsEntry("resource_class", PatientResource.class.getName())
-            .containsEntry("resource_method", "show");
+                .containsEntry("response_status", 503)
+                .containsEntry("route_template", "/patients/{id}")
+                .containsEntry("resource_class", PatientResource.class.getName())
+                .containsEntry("resource_method", "show");
+
+        Response internal = mapper.toResponse(new IllegalStateException("boom"));
+        assertThat(internal.getStatus()).isEqualTo(500);
+        assertThat(client.capturedExceptions).hasSize(2);
     }
 
     @SuppressWarnings("unchecked")

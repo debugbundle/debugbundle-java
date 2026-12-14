@@ -52,7 +52,10 @@ public class DebugBundleExceptionMapper implements ExceptionMapper<Throwable> {
 
     @Override
     public Response toResponse(Throwable throwable) {
-        safeCaptureException(throwable, buildContext(statusCode(throwable)));
+        int status = statusCode(throwable);
+        if (!(throwable instanceof WebApplicationException && status >= 400 && status < 500)) {
+            safeCaptureException(throwable, buildContext(status));
+        }
         if (throwable instanceof WebApplicationException webApplicationException) {
             return webApplicationException.getResponse();
         }

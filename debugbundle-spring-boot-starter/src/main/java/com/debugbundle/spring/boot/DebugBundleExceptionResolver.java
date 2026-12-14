@@ -6,6 +6,9 @@ import jakarta.servlet.http.HttpServletResponse;
 import java.util.LinkedHashMap;
 import java.util.Map;
 import org.springframework.core.Ordered;
+import org.springframework.core.annotation.AnnotatedElementUtils;
+import org.springframework.web.ErrorResponse;
+import org.springframework.web.bind.annotation.ResponseStatus;
 import org.springframework.web.servlet.HandlerExceptionResolver;
 import org.springframework.web.servlet.ModelAndView;
 
@@ -21,17 +24,47 @@ public class DebugBundleExceptionResolver implements HandlerExceptionResolver, O
             HttpServletRequest request,
             HttpServletResponse response,
             Object handler,
-        Exception ex
+            Exception ex
     ) {
         if (request.getAttribute(DebugBundleRequestAttributes.EXCEPTION_CAPTURED) == null) {
-            try {
-                client.captureException(ex, buildContext(request, response));
-            } catch (RuntimeException ignored) {
+            if (!isClientHttpError(ex)) {
+                try {
+                    client.captureException(ex, buildContext(request, response));
+                } catch (RuntimeException ignored) {
+                }
             }
             request.setAttribute(DebugBundleRequestAttributes.EXCEPTION_CAPTURED, Boolean.TRUE);
         }
 
         return null;
+    }
+
+    /**
+     * Routine 4xx Spring HTTP exceptions (ResponseStatusException, ErrorResponse, and
+     * @ResponseStatus(4xx)) flow through request_event + capture policy rather than opening
+     * backend_exception incidents directly.
+     */
+    static boolean isClientHttpError(Throwable ex) {
+        if (ex == null) {
+            return false;
+        }
+        try {
+            if (ex instanceof ErrorResponse errorResponse) {
+                int status = errorResponse.getStatusCode().value();
+                return status >= 400 && status < 500;
+            }
+            ResponseStatus responseStatus = AnnotatedElementUtils.findMergedAnnotation(
+                    ex.getClass(),
+                    ResponseStatus.class
+            );
+            if (responseStatus != null) {
+                int status = responseStatus.code().value();
+                return status >= 400 && status < 500;
+            }
+        } catch (RuntimeException | LinkageError ignored) {
+            return false;
+        }
+        return false;
     }
 
     @Override

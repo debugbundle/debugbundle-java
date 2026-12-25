@@ -10,17 +10,20 @@ import com.debugbundle.sdk.DebugBundleStatus;
 import com.debugbundle.sdk.LogLevel;
 import com.debugbundle.sdk.ProbeOptions;
 import java.lang.reflect.Proxy;
+import java.nio.charset.StandardCharsets;
 import java.time.Instant;
 import java.util.ArrayList;
-import java.util.Collections;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.Supplier;
 import javax.servlet.FilterChain;
+import javax.servlet.ReadListener;
 import javax.servlet.ServletException;
+import javax.servlet.ServletInputStream;
 import javax.servlet.http.HttpServletRequest;
 import javax.servlet.http.HttpServletResponse;
 import org.junit.jupiter.api.Test;
@@ -34,7 +37,7 @@ class DebugBundleServletFilterTest {
             .header("X-DebugBundle-Probe-Trigger", "header-token")
             .header("X-DebugBundle-Trace-Id", "trace-123")
             .header("X-Request-Id", "req-123")
-            .parameter("_debug_probe", "query-token");
+            .queryString("_debug_probe=query-token");
         TestResponse response = new TestResponse(201);
         RecordingFilterChain chain = new RecordingFilterChain();
 
@@ -76,6 +79,46 @@ class DebugBundleServletFilterTest {
         assertThat(client.endedScopes).containsExactly(client.begunScope);
     }
 
+    @Test
+    void filterNeverCallsGetParameterNamesOrConsumesPostFormBody() throws Exception {
+        RecordingClient client = new RecordingClient();
+        DebugBundleServletFilter filter = new DebugBundleServletFilter(client);
+        TestRequest request = new TestRequest("POST", "/legacy/webhooks")
+                .header("Content-Type", "application/x-www-form-urlencoded")
+                .queryString("source=legacy&tag=a&tag=b&q=hello+world")
+                .body("secret_field=form_secret&amount=500");
+        TestResponse response = new TestResponse(500);
+        AtomicReference<String> downstreamBody = new AtomicReference<>();
+
+        filter.doFilter(request.servletRequest(), response.servletResponse(), (req, res) ->
+                downstreamBody.set(new String(req.getInputStream().readAllBytes(), StandardCharsets.UTF_8)));
+
+        assertThat(downstreamBody).hasValue("secret_field=form_secret&amount=500");
+        Map<String, Object> capturedQuery = objectMap(objectMap(client.capturedRequests.get(0)).get("query"));
+        assertThat(capturedQuery)
+                .containsEntry("source", "legacy")
+                .containsEntry("tag", List.of("a", "b"))
+                .containsEntry("q", "hello world")
+                .doesNotContainKey("secret_field")
+                .doesNotContainKey("amount");
+    }
+
+    @Test
+    void filterDefersQueryParsingOnUncaptured200Requests() throws Exception {
+        RecordingClient client = new RecordingClient();
+        DebugBundleServletFilter filter = new DebugBundleServletFilter(client);
+        TestRequest request = new TestRequest("GET", "/legacy/health").queryString("page=1&sort=asc");
+        TestResponse response = new TestResponse(200);
+
+        filter.doFilter(request.servletRequest(), response.servletResponse(), new RecordingFilterChain());
+
+        Object lazyBegunQuery = client.begunRequests.get(0).get("query");
+        var parsedField = lazyBegunQuery.getClass().getDeclaredField("parsed");
+        parsedField.setAccessible(true);
+        assertThat(parsedField.get(lazyBegunQuery)).isNull();
+        assertThat(parsedField.get(objectMap(client.capturedRequests.get(0)).get("query"))).isNull();
+    }
+
     @SuppressWarnings("unchecked")
     private static Map<String, Object> objectMap(Object value) {
         return (Map<String, Object>) value;
@@ -112,8 +155,9 @@ class DebugBundleServletFilterTest {
     private static final class TestRequest {
         private final String method;
         private final String path;
+        private String queryString;
+        private byte[] body = new byte[0];
         private final Map<String, String> headers = new LinkedHashMap<>();
-        private final Map<String, String[]> parameters = new LinkedHashMap<>();
         private final Map<String, Object> attributes = new LinkedHashMap<>();
         private final HttpServletRequest servletRequest;
 
@@ -132,8 +176,13 @@ class DebugBundleServletFilterTest {
             return this;
         }
 
-        private TestRequest parameter(String name, String... values) {
-            parameters.put(name, values);
+        private TestRequest queryString(String value) {
+            queryString = value;
+            return this;
+        }
+
+        private TestRequest body(String value) {
+            body = value.getBytes(StandardCharsets.UTF_8);
             return this;
         }
 
@@ -149,9 +198,11 @@ class DebugBundleServletFilterTest {
             return switch (methodName) {
                 case "getMethod" -> method;
                 case "getRequestURI" -> path;
+                case "getQueryString" -> queryString;
                 case "getHeader" -> headers.get((String) args[0]);
-                case "getParameterNames" -> Collections.enumeration(parameters.keySet());
-                case "getParameterValues" -> parameters.get((String) args[0]);
+                case "getInputStream" -> new ByteArrayServletInputStream(body);
+                case "getParameterNames", "getParameterValues", "getParameter", "getParameterMap" ->
+                        throw new AssertionError(methodName + " must not be called");
                 case "getAttribute" -> attributes.get((String) args[0]);
                 case "setAttribute" -> {
                     attributes.put((String) args[0], args[1]);
@@ -162,6 +213,33 @@ class DebugBundleServletFilterTest {
                 case "equals" -> proxy == args[0];
                 default -> defaultValue(returnType);
             };
+        }
+    }
+
+    private static final class ByteArrayServletInputStream extends ServletInputStream {
+        private final java.io.ByteArrayInputStream delegate;
+
+        private ByteArrayServletInputStream(byte[] bytes) {
+            this.delegate = new java.io.ByteArrayInputStream(bytes);
+        }
+
+        @Override
+        public int read() {
+            return delegate.read();
+        }
+
+        @Override
+        public boolean isFinished() {
+            return delegate.available() == 0;
+        }
+
+        @Override
+        public boolean isReady() {
+            return true;
+        }
+
+        @Override
+        public void setReadListener(ReadListener readListener) {
         }
     }
 

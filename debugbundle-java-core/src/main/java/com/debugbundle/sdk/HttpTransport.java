@@ -16,7 +16,7 @@ import java.util.TimeZone;
 import java.util.HashMap;
 import java.util.Map;
 
-final class HttpTransport implements DebugBundleTransport {
+final class HttpTransport implements DebugBundleTransport, AutoCloseable {
     private static final long MAX_RETRY_AFTER_MILLIS = 300_000L;
 
     private final HttpClient httpClient;
@@ -64,6 +64,11 @@ final class HttpTransport implements DebugBundleTransport {
             }
             return new TransportResponse(500, null);
         }
+    }
+
+    @Override
+    public void close() {
+        BoundedHttpResponse.closeQuietly(httpClient);
     }
 
     private Long parseHttpDate(String value) {

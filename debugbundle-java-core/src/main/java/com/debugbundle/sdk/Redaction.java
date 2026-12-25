@@ -18,6 +18,7 @@ final class Redaction {
     private static final int MAX_DEPTH_LIMIT = 8;
     private static final int MAX_COLLECTION_ITEMS = 100;
     private static final int MAX_STRING_LENGTH = 8_192;
+    private static final Pattern ACRONYM_BOUNDARY = Pattern.compile("([A-Z]+)([A-Z][a-z])");
     private static final Pattern CAMEL_BOUNDARY = Pattern.compile("(?<=[a-z0-9])(?=[A-Z])");
     private static final Pattern NON_ALNUM = Pattern.compile("[^A-Za-z0-9]+");
 
@@ -160,7 +161,8 @@ final class Redaction {
     }
 
     private static List<String> segments(String key) {
-        String withCamelBoundaries = CAMEL_BOUNDARY.matcher(key).replaceAll("_");
+        String withAcronymBoundaries = ACRONYM_BOUNDARY.matcher(key).replaceAll("$1_$2");
+        String withCamelBoundaries = CAMEL_BOUNDARY.matcher(withAcronymBoundaries).replaceAll("_");
         String[] parts = NON_ALNUM.split(withCamelBoundaries);
         List<String> segments = new ArrayList<>();
         for (String part : parts) {

@@ -30,11 +30,13 @@ class RuntimeFactsTest {
 
         assertThat(facts.get("framework_extras")).isInstanceOf(Map.class);
         Map<String, Object> extras = (Map<String, Object>) facts.get("framework_extras");
-        assertThat(extras).containsOnlyKeys("jvm_name", "jvm_max_bytes");
+        assertThat(extras).containsOnlyKeys("jvm_name", "jvm_max_bytes", "active_thread_count");
         assertThat(extras.get("jvm_name")).isInstanceOf(String.class);
         assertThat((String) extras.get("jvm_name")).isNotBlank();
         assertThat(extras.get("jvm_max_bytes")).isInstanceOf(Long.class);
         assertThat(((Long) extras.get("jvm_max_bytes"))).isNotNegative();
+        assertThat(extras.get("active_thread_count")).isInstanceOf(Integer.class);
+        assertThat(((Integer) extras.get("active_thread_count"))).isPositive();
     }
 
     @Test
@@ -58,11 +60,20 @@ class RuntimeFactsTest {
         Map<String, Object> accepted = BeforeSendProcessor.apply(event, value -> value);
 
         assertThat(accepted).isNotNull().isNotSameAs(event);
-        assertThat(accepted).containsEntry("sdk_version", "3.3.1");
+        assertThat(accepted).containsEntry("sdk_version", "3.4.0");
         Map<String, Object> payload = (Map<String, Object>) accepted.get("payload");
         Map<String, Object> runtime = (Map<String, Object>) payload.get("runtime");
         assertThat(runtime).doesNotContainKey("jvm_name");
         assertThat((Map<String, Object>) runtime.get("memory"))
                 .containsOnlyKeys("rss", "heap_total", "heap_used", "external", "peak");
+        assertThat((Map<String, Object>) runtime.get("framework_extras"))
+                .containsKey("active_thread_count");
+
+        Map<String, Object> requestEvent = factory.buildRequestEvent(
+                Map.of("method", "GET", "path", "/health"),
+                Map.of("status_code", 200, "duration_ms", 1L),
+                Map.of()
+        );
+        assertThat((Map<String, Object>) requestEvent.get("payload")).doesNotContainKey("runtime");
     }
 }

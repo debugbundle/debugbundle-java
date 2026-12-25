@@ -31,7 +31,7 @@ class DebugBundleServletFilterTest {
         RecordingClient client = new RecordingClient();
         DebugBundleServletFilter filter = new DebugBundleServletFilter(client);
         MockHttpServletRequest request = new MockHttpServletRequest("GET", "/checkout");
-        request.setParameter("_debug_probe", "query-token");
+        request.setQueryString("_debug_probe=query-token");
         request.addHeader("X-DebugBundle-Probe-Trigger", "header-token");
         request.addHeader("X-DebugBundle-Trace-Id", "trace-123");
         request.addHeader("X-Request-Id", "req-123");
@@ -87,10 +87,83 @@ class DebugBundleServletFilterTest {
         assertThat(client.endedScopes).hasSize(1);
     }
 
+    @Test
+    void filterNeverCallsGetParameterNamesOrConsumesPostFormBody() throws Exception {
+        RecordingClient client = new RecordingClient();
+        DebugBundleServletFilter filter = new DebugBundleServletFilter(client);
+        MockHttpServletRequest request = new MockHttpServletRequest("POST", "/webhooks/stripe") {
+            @Override
+            public java.util.Enumeration<String> getParameterNames() {
+                throw new AssertionError("getParameterNames must not be called");
+            }
+
+            @Override
+            public String[] getParameterValues(String name) {
+                throw new AssertionError("getParameterValues must not be called");
+            }
+
+            @Override
+            public String getParameter(String name) {
+                throw new AssertionError("getParameter must not be called");
+            }
+
+            @Override
+            public Map<String, String[]> getParameterMap() {
+                throw new AssertionError("getParameterMap must not be called");
+            }
+        };
+        request.setContentType("application/x-www-form-urlencoded");
+        request.setQueryString("source=stripe&tag=a&tag=b&q=hello+world");
+        byte[] formBody = "secret_field=form_secret&amount=500".getBytes(java.nio.charset.StandardCharsets.UTF_8);
+        request.setContent(formBody);
+
+        MockHttpServletResponse response = new MockHttpServletResponse();
+        response.setStatus(500);
+        var downstreamBody = new java.util.concurrent.atomic.AtomicReference<String>();
+
+        filter.doFilter(request, response, (req, res) ->
+                downstreamBody.set(new String(req.getInputStream().readAllBytes(), java.nio.charset.StandardCharsets.UTF_8)));
+
+        assertThat(downstreamBody).hasValue("secret_field=form_secret&amount=500");
+        assertThat(client.capturedRequestObjects).hasSize(1);
+        @SuppressWarnings("unchecked")
+        Map<String, Object> capturedReq = (Map<String, Object>) client.capturedRequestObjects.get(0);
+        @SuppressWarnings("unchecked")
+        Map<String, Object> capturedQuery = (Map<String, Object>) capturedReq.get("query");
+        assertThat(capturedQuery)
+                .containsEntry("source", "stripe")
+                .containsEntry("tag", List.of("a", "b"))
+                .containsEntry("q", "hello world")
+                .doesNotContainKey("secret_field")
+                .doesNotContainKey("amount");
+    }
+
+    @Test
+    void filterDefersQueryParsingOnUncaptured200Requests() throws Exception {
+        RecordingClient client = new RecordingClient();
+        DebugBundleServletFilter filter = new DebugBundleServletFilter(client);
+        MockHttpServletRequest request = new MockHttpServletRequest("GET", "/health");
+        request.setQueryString("page=1&sort=asc");
+        MockHttpServletResponse response = new MockHttpServletResponse();
+        response.setStatus(200);
+
+        filter.doFilter(request, response, new MockFilterChain());
+
+        Object lazyBegunQuery = client.begunRequests.get(0).get("query");
+        var parsedField = lazyBegunQuery.getClass().getDeclaredField("parsed");
+        parsedField.setAccessible(true);
+        assertThat(parsedField.get(lazyBegunQuery)).isNull();
+
+        @SuppressWarnings("unchecked")
+        Object lazyCapturedQuery = ((Map<String, Object>) client.capturedRequestObjects.get(0)).get("query");
+        assertThat(parsedField.get(lazyCapturedQuery)).isNull();
+    }
+
     private static final class RecordingClient implements DebugBundleClient {
         private final List<Map<String, Object>> begunRequests = new ArrayList<>();
         private final List<DebugBundleRequestScope> endedScopes = new ArrayList<>();
         private final List<Map<String, Object>> capturedRequests = new ArrayList<>();
+        private final List<Object> capturedRequestObjects = new ArrayList<>();
         private final List<Throwable> capturedExceptions = new ArrayList<>();
         private DebugBundleRequestScope begunScope;
 
@@ -122,6 +195,7 @@ class DebugBundleServletFilterTest {
 
         @Override
         public void captureRequest(Object request, Object response, Map<String, Object> context) {
+            capturedRequestObjects.add(request);
             capturedRequests.add(context);
         }
 

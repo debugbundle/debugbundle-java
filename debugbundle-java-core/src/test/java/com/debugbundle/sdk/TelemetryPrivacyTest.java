@@ -380,4 +380,43 @@ class TelemetryPrivacyTest {
         assertThat(ProtocolPrivacyBoundary.sanitizeBrowserStackUrls("at fn (https://host:8443/path?a=1)")).isEqualTo("at fn (https://host:8443/path)");
         assertThat(ProtocolPrivacyBoundary.sanitizeBrowserStackUrls("at fn (https://[::bad/path)")).isEqualTo("at fn ([unavailable-url])");
     }
+
+    @Test
+    @SuppressWarnings("unchecked")
+    void redactsConnectionStringsProviderTokensPemAndSsnWithNegativeControls() {
+        Map<String, Object> input = new LinkedHashMap<>();
+        input.put("pg", "postgres://admin:SYNTHETIC_SECRET@db.internal:5432/app?sslmode=require");
+        input.put("redis", "redis://:SYNTHETIC_SECRET@cache.internal:6379/0");
+        input.put("mongo", "mongodb://root:SYNTHETIC_SECRET@mongo.internal:27017/app");
+        input.put("mysql", "mysql://app:SYNTHETIC_SECRET@mysql.internal:3306/app");
+        input.put("amqp", "amqp://guest:SYNTHETIC_SECRET@mq.internal:5672/vhost");
+        input.put("provider_note", String.join(" ",
+                "user_password=SYNTHETIC_SECRET",
+                "dbundle_whsec_SYNTHETIC_SECRET",
+                "dbundle_asec_SYNTHETIC_SECRET",
+                "AKIA" + "IOSFODNN7EXAMPLE",
+                "ghp_" + "1234567890abcdefghijklmnopqrstuvwxyz",
+                "xoxb-" + "1234567890-abcdefghij",
+                "sk_live_" + "1234567890abcdef123456"
+        ));
+        input.put("block_note", "-----BEGIN " + "RSA PRIVATE KEY-----\nMIIBOgIBAAJBALe\n-----END " + "RSA PRIVATE KEY-----");
+        input.put("applicant_note", "applicant 123-45-6789; invalid 000-12-3456, 666-12-3456, 900-12-3456, 123-00-4567, 123-45-0000, order-123-45-6789");
+        input.put("pct", "100% done; user_password%3DSYNTHETIC_SECRET; route%3Dcheckout");
+
+        Map<String, Object> safe = (Map<String, Object>) TelemetryPrivacy.protect(input, Set.of());
+        assertThat(safe.get("pg")).isEqualTo("postgres://REDACTED@db.internal:5432/app?sslmode=require");
+        assertThat(safe.get("redis")).isEqualTo("redis://REDACTED@cache.internal:6379/0");
+        assertThat(safe.get("mongo")).isEqualTo("mongodb://REDACTED@mongo.internal:27017/app");
+        assertThat(safe.get("mysql")).isEqualTo("mysql://REDACTED@mysql.internal:3306/app");
+        assertThat(safe.get("amqp")).isEqualTo("amqp://REDACTED@mq.internal:5672/vhost");
+        assertThat(safe.get("provider_note")).isEqualTo("user_password=[REDACTED] [REDACTED] [REDACTED] [REDACTED] [REDACTED] [REDACTED] [REDACTED]");
+        assertThat(safe.get("block_note")).isEqualTo("[REDACTED]");
+        assertThat(safe.get("applicant_note")).isEqualTo("applicant [REDACTED]; invalid 000-12-3456, 666-12-3456, 900-12-3456, 123-00-4567, 123-45-0000, order-123-45-6789");
+        assertThat(safe.get("pct")).isEqualTo("100% done; user_password=[REDACTED]; route%3Dcheckout");
+
+        assertThat(Redaction.isSensitiveKey("DBPassword", Set.of("password"))).isTrue();
+        assertThat(Redaction.isSensitiveKey("JWTToken", Set.of("token"))).isTrue();
+        assertThat(Redaction.isSensitiveKey("HTTPAuthorization", Set.of("authorization"))).isTrue();
+        assertThat(Redaction.isSensitiveKey("SSLPrivateKey", Set.of("private_key"))).isTrue();
+    }
 }

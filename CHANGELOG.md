@@ -4,6 +4,11 @@ All notable changes to this project will be documented in this file.
 
 ## [Unreleased]
 
+## [3.4.0] - 2026-12-25
+
+- Expand mandatory telemetry privacy redaction to cover database/broker connection strings, provider tokens, RSA PEM private keys, acronym-style compound sensitive keys, valid SSNs, and percent-encoded assignments, verified against the updated privacy conformance corpus.
+- Harden bounded HTTP transport/remote-config handling, event delivery, and Jakarta/Javax/Spring Boot servlet web request capture.
+
 ## [3.3.1] - 2026-12-14
 
 - Skip capturing routine 4xx HTTP exceptions (`ErrorResponse`/`ResponseStatusException`, `@ResponseStatus(4xx)`, and 4xx `WebApplicationException`) as `backend_exception` in Spring Boot and Jakarta/Javax JAX-RS adapters so expected 4xx traffic flows through `request_event` and project capture policy while preserving 5xx and uncaught server failure capture.

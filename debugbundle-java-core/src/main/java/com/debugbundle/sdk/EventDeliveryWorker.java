@@ -266,6 +266,13 @@ final class EventDeliveryWorker {
         clearClosedQueue();
         executor.shutdownNow();
         completeFlushWaiters(Integer.MAX_VALUE);
+        if (transport instanceof AutoCloseable closeable) {
+            try {
+                closeable.close();
+            } catch (Throwable ignored) {
+                // Transport cleanup must never throw into host shutdown.
+            }
+        }
     }
 
     private void releaseQueueLock() {

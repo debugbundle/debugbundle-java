@@ -37,6 +37,7 @@ final class RuntimeFacts {
         Map<String, Object> frameworkExtras = new LinkedHashMap<>();
         frameworkExtras.put("jvm_name", ManagementFactory.getRuntimeMXBean().getVmName());
         frameworkExtras.put("jvm_max_bytes", runtime.maxMemory());
+        frameworkExtras.put("active_thread_count", Thread.activeCount());
         facts.put("framework_extras", frameworkExtras);
         return facts;
     }

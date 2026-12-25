@@ -7,7 +7,7 @@ import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
 import java.time.Duration;
 
-final class HttpRemoteConfigFetcher implements RemoteConfigFetcher {
+final class HttpRemoteConfigFetcher implements RemoteConfigFetcher, AutoCloseable {
     private final HttpClient httpClient;
 
     HttpRemoteConfigFetcher() {
@@ -44,5 +44,10 @@ final class HttpRemoteConfigFetcher implements RemoteConfigFetcher {
             }
             return new RemoteConfigResponse(500, null, null);
         }
+    }
+
+    @Override
+    public void close() {
+        BoundedHttpResponse.closeQuietly(httpClient);
     }
 }

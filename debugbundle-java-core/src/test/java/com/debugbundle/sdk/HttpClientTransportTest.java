@@ -337,6 +337,41 @@ class HttpClientTransportTest {
         assertThat(failed.etag()).isNull();
     }
 
+    @Test
+    void closingOwnedHttpClientsIsIdempotentAndDoesNotCloseInjectedRemoteFetcher() {
+        BoundedHttpResponse.closeQuietly(null);
+        HttpTransport transport = new HttpTransport("http://127.0.0.1:1/events", "token");
+        transport.close();
+        transport.close();
+
+        HttpRemoteConfigFetcher fetcher = new HttpRemoteConfigFetcher();
+        fetcher.close();
+        fetcher.close();
+
+        var injectedClosed = new java.util.concurrent.atomic.AtomicBoolean();
+        interface CloseableRemoteConfigFetcher extends RemoteConfigFetcher, AutoCloseable {}
+        RemoteConfigFetcher customFetcher = new CloseableRemoteConfigFetcher() {
+            @Override
+            public RemoteConfigResponse fetch(RemoteConfigRequest request) {
+                return new RemoteConfigResponse(304, null, null);
+            }
+
+            @Override
+            public void close() {
+                injectedClosed.set(true);
+            }
+        };
+        DebugBundleConfig config = DebugBundleConfig.builder()
+                .projectToken("dbundle_proj_test")
+                .environment("production")
+                .remoteConfigFetcher(customFetcher)
+                .build();
+        try (DefaultDebugBundleClient client = new DefaultDebugBundleClient(config, new FakeTransport(), System::currentTimeMillis)) {
+            assertThat(client.status()).isEqualTo(DebugBundleStatus.HEALTHY);
+        }
+        assertThat(injectedClosed).isFalse();
+    }
+
     private HttpServer startServer(ExchangeHandler handler) throws IOException {
         HttpServer created = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
         created.createContext("/", exchange -> handler.handle(exchange));

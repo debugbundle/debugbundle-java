@@ -17,6 +17,7 @@ final class RemoteConfigManager {
     private final Supplier<Long> clockMillis;
     private final EvidenceDeliveryState evidence;
     private final RemoteConfigFetcher remoteConfigFetcher;
+    private final boolean ownsRemoteConfigFetcher;
     private final ScheduledExecutorService remoteConfigScheduler;
     final CompletableFuture<Void> initialConfigReady = new CompletableFuture<>();
     volatile RemoteConfigSnapshot remoteConfigSnapshot;
@@ -29,7 +30,8 @@ final class RemoteConfigManager {
         this.active = active;
         this.clockMillis = clockMillis;
         this.evidence = evidence;
-        remoteConfigFetcher = config == null ? null : config.remoteConfigFetcher() == null
+        ownsRemoteConfigFetcher = config != null && config.remoteConfigFetcher() == null;
+        remoteConfigFetcher = config == null ? null : ownsRemoteConfigFetcher
                 ? new HttpRemoteConfigFetcher() : config.remoteConfigFetcher();
         remoteConfigSnapshot = RemoteConfigSnapshot.balanced(config == null ? 60000L : config.probesPollInterval().toMillis());
         remoteConfigScheduler = shouldPollRemoteConfig() ? Executors.newSingleThreadScheduledExecutor(
@@ -46,6 +48,13 @@ final class RemoteConfigManager {
     void close() {
         cancelRemoteConfigPoll();
         if (remoteConfigScheduler != null) remoteConfigScheduler.shutdownNow();
+        if (ownsRemoteConfigFetcher && remoteConfigFetcher instanceof AutoCloseable closeable) {
+            try {
+                closeable.close();
+            } catch (Throwable ignored) {
+                // SDK shutdown must never throw into host code.
+            }
+        }
     }
 
     private synchronized void refreshRemoteConfig() {
@@ -59,7 +68,7 @@ final class RemoteConfigManager {
                     EvidenceDeliveryState.url(RemoteConfigEndpoint.fromIngestionEndpoint(config.endpoint())),
                     config.projectToken(),
                     "@debugbundle/sdk-java",
-                    "3.3.1",
+                    "3.4.0",
                     remoteConfigEtag,
                     config.requestTimeout()
             ));

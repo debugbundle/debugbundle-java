@@ -73,6 +73,19 @@ public final class BoundedHttpResponse {
         }
     }
 
+    /** Cleanly closes an SDK-owned HttpClient on Java 21+ without throwing or requiring Java 21 APIs at compile time.
+     * @param client SDK-owned HttpClient (may be null)
+     */
+    public static void closeQuietly(HttpClient client) {
+        if (client instanceof AutoCloseable closeable) {
+            try {
+                closeable.close();
+            } catch (Throwable ignored) {
+                // SDK shutdown must never throw into host code.
+            }
+        }
+    }
+
     private static final class Subscriber implements HttpResponse.BodySubscriber<String> {
         private final CompletableFuture<String> body = new CompletableFuture<>();
         private final AtomicReference<Flow.Subscription> subscription = new AtomicReference<>();

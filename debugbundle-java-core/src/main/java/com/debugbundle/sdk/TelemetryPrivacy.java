@@ -8,7 +8,6 @@ import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.Collection;
 import java.util.Collections;
-import java.util.Comparator;
 import java.util.HashSet;
 import java.util.IdentityHashMap;
 import java.util.LinkedHashMap;
@@ -28,20 +27,58 @@ public final class TelemetryPrivacy {
     private static final int MAX_CUSTOM_KEY_LENGTH = 64;
     private static final List<String> FIELDS = List.of(
             "password", "secret", "token", "api_key", "apikey", "access_token", "refresh_token",
-            "private_key", "reference_key", "accessToken", "refreshToken", "privateKey", "referenceKey", "clientSecret", "passwd", "card_number", "credit_card", "cvv", "cvc", "pin", "expiry",
-            "phone", "bearer", "session_id", "otp", "verification_code", "authorization", "cookie",
-            "ssn", "client_secret", "x_api_key", "set_cookie", "proxy_authorization"
+            "private_key", "reference_key", "authorization", "bearer", "cookie", "session_id",
+            "passwd", "passphrase", "pwd", "credential", "credentials", "basic_auth", "jwt",
+            "csrf", "xsrf", "signing_key", "encryption_key", "master_key", "ssh_key", "pem",
+            "keystore", "keychain", "recovery_code", "backup_code", "ssn", "credit_card",
+            "card_number", "cvv", "cvc", "pin", "expiry", "phone", "telephone", "otp",
+            "verification_code", "iban", "routing_number", "account_number", "bank_account",
+            "passport", "drivers_license", "connection_string", "database_url", "dsn",
+            "redis_url", "mongo_uri", "client_secret", "x_api_key", "set_cookie",
+            "proxy_authorization"
     );
+    private static final Pattern ACRONYM_BOUNDARY = Pattern.compile("([A-Z]+)([A-Z][a-z])");
+    private static final Pattern CAMEL_BOUNDARY = Pattern.compile("([a-z0-9])([A-Z])");
+    private static final Pattern NON_ALNUM = Pattern.compile("[^a-z0-9]+");
     private static final Pattern HEADER = Pattern.compile("\\b(Authorization|Proxy-Authorization|Cookie|Set-Cookie)\\s*:\\s*[^\\r\\n]*", Pattern.CASE_INSENSITIVE);
-    private static final Pattern BEARER = Pattern.compile("\\b(Bearer|Basic)\\s+[A-Za-z0-9._~+/-]{6,}", Pattern.CASE_INSENSITIVE);
-    private static final Pattern TOKEN = Pattern.compile("\\bdbundle_(?:proj|mem|sec|probe|agent|invite|org_invite|org_transfer)_[A-Za-z0-9_-]+\\b");
-    private static final Pattern PEM = Pattern.compile("-----BEGIN (?:RSA |EC |OPENSSH )?PRIVATE KEY-----[\\s\\S]*?-----END (?:RSA |EC |OPENSSH )?PRIVATE KEY-----", Pattern.CASE_INSENSITIVE);
-    private static final Pattern PEM_START = Pattern.compile("-----BEGIN (?:RSA |EC |OPENSSH )?PRIVATE KEY-----", Pattern.CASE_INSENSITIVE);
-    private static final Pattern URL = Pattern.compile("\\bhttps?://[^\\s<>\"']+", Pattern.CASE_INSENSITIVE);
+    private static final Pattern BEARER = Pattern.compile("\\b(Bearer|Basic)\\s+[A-Za-z0-9._~+/-]{4,}={0,2}(?![A-Za-z0-9._~+/=-])", Pattern.CASE_INSENSITIVE);
+    private static final Pattern TOKEN = Pattern.compile("\\bdbundle_(?:proj|mem|sec|probe|agent|invite|org_invite|org_transfer|whsec|asec)_[A-Za-z0-9_-]+\\b");
+    private static final Pattern PROVIDER_TOKENS = Pattern.compile(
+            "\\b(?:"
+                    + "eyJ[A-Za-z0-9_-]{10,}\\.eyJ[A-Za-z0-9_-]{10,}\\.[A-Za-z0-9_-]{10,}"
+                    + "|(?:AKIA|ASIA)[0-9A-Z]{16}"
+                    + "|(?:sk|rk)_(?:live|test)_[0-9A-Za-z]{16,}|whsec_[0-9A-Za-z]{16,}"
+                    + "|gh[pousr]_[A-Za-z0-9]{36,}|github_pat_[A-Za-z0-9_]{22,}"
+                    + "|sk-(?:proj-|ant-)[A-Za-z0-9_-]{20,}"
+                    + "|AIza[0-9A-Za-z_-]{35}"
+                    + "|xox[bpears]-[0-9A-Za-z-]{10,}"
+                    + "|SG\\.[A-Za-z0-9_-]{22}\\.[A-Za-z0-9_-]{43}"
+                    + "|sbp_[a-f0-9]{40}"
+                    + "|re_[A-Za-z0-9_]{20,}"
+                    + "|npm_[A-Za-z0-9]{36}|pypi-[A-Za-z0-9_-]{20,}"
+                    + ")\\b"
+    );
+    private static final Pattern SSN = Pattern.compile("(?<![A-Za-z0-9_-])(?!000|666|9\\d{2})\\d{3}-(?!00)\\d{2}-(?!0000)\\d{4}(?![A-Za-z0-9_-])");
+    private static final Pattern PEM = Pattern.compile(
+            "-----BEGIN (?:RSA |EC |DSA |OPENSSH |ENCRYPTED |PGP )?PRIVATE KEY(?: BLOCK)?-----[\\s\\S]*?-----END (?:RSA |EC |DSA |OPENSSH |ENCRYPTED |PGP )?PRIVATE KEY(?: BLOCK)?-----",
+            Pattern.CASE_INSENSITIVE
+    );
+    private static final Pattern PEM_START = Pattern.compile(
+            "-----BEGIN (?:RSA |EC |DSA |OPENSSH |ENCRYPTED |PGP )?PRIVATE KEY(?: BLOCK)?-----",
+            Pattern.CASE_INSENSITIVE
+    );
+    private static final Pattern URL = Pattern.compile(
+            "\\b(?:https?|postgres(?:ql)?|mysql|mariadb|mongodb(?:\\+srv)?|rediss?|amqps?|s?ftp|wss?)://[^\\s<>\"']+",
+            Pattern.CASE_INSENSITIVE
+    );
     private static final Pattern CARD = Pattern.compile("(?<![A-Za-z0-9_-])(?:[0-9][ -]?){12,18}[0-9](?![A-Za-z0-9_-])");
-    private static final Pattern ENCODED_LABEL = Pattern.compile("(?:password|token|secret|authorization|cookie)%3[ad]", Pattern.CASE_INSENSITIVE);
-    private static final Pattern MALFORMED_LABEL = Pattern.compile("(?:password|token|secret|authorization|cookie)[\"']?\\s*[:=]", Pattern.CASE_INSENSITIVE);
-    private static final Pattern DEFAULT_ASSIGNMENT = assignmentPattern(FIELDS);
+    private static final Pattern PERCENT_ENCODED_ASSIGNMENT = Pattern.compile(
+            "(?<![A-Za-z0-9_.-])([A-Za-z0-9_.-]{1,128})%3([adAD])((?:%[0-9A-Fa-f]{2}|[^\\s&,;])+)"
+    );
+    private static final Pattern GENERIC_ASSIGNMENT = Pattern.compile(
+            "(?<![A-Za-z0-9_.-])([A-Za-z0-9_.-]{1,128})([\"']?\\s*[:=]\\s*)(\"(?:\\\\.|[^\"])*\"|'(?:\\\\.|[^'])*'|[^\\s&,;]+)"
+    );
+    private static final Pattern MALFORMED_LABEL = Pattern.compile("(?:password|token|secret|authorization|cookie|api_key|apikey)[\"']?\\s*[:=]", Pattern.CASE_INSENSITIVE);
     static final CompiledPolicy DEFAULT_POLICY = new CompiledPolicy(List.of(), List.of());
 
     private TelemetryPrivacy() {
@@ -162,12 +199,9 @@ public final class TelemetryPrivacy {
 
     static final class CompiledPolicy {
         private final Set<String> keys;
-        private final Pattern assignment;
         private final Set<String> exactKeys;
-        private final Pattern exactAssignment;
 
         private CompiledPolicy(List<String> additional, List<String> exact) {
-            this.assignment = additional.isEmpty() ? DEFAULT_ASSIGNMENT : assignmentPattern(assignmentFields(additional));
             Set<String> broadKeys = new HashSet<>();
             for (String field : FIELDS) {
                 broadKeys.add(canonical(field));
@@ -178,14 +212,12 @@ public final class TelemetryPrivacy {
             this.keys = Set.copyOf(broadKeys);
             if (exact.isEmpty()) {
                 this.exactKeys = Set.of();
-                this.exactAssignment = null;
             } else {
                 Set<String> normalizedExact = new HashSet<>(exact.size());
                 for (String field : exact) {
                     normalizedExact.add(asciiLower(field));
                 }
                 this.exactKeys = Set.copyOf(normalizedExact);
-                this.exactAssignment = exactAssignmentPattern(exact);
             }
         }
     }
@@ -201,40 +233,23 @@ public final class TelemetryPrivacy {
         }
     }
 
-    private static List<String> assignmentFields(List<String> additional) {
-        List<String> fields = new ArrayList<>(FIELDS);
-        fields.addAll(additional.stream().sorted().toList());
-        return fields;
-    }
-
-    private static Pattern assignmentPattern(List<String> fields) {
-        String labels = fields.stream().map(Pattern::quote).collect(java.util.stream.Collectors.joining("|"));
-        return Pattern.compile("\\b(" + labels + ")\\b([\"']?\\s*[:=]\\s*)(?:\"[^\"]*\"|'[^']*'|[^\\s&,;]+)", Pattern.CASE_INSENSITIVE);
-    }
-
-    private static Pattern exactAssignmentPattern(List<String> exact) {
-        String labels = exact.stream()
-                .distinct()
-                .sorted(Comparator.comparingInt(String::length).reversed().thenComparing(Comparator.naturalOrder()))
-                .map(Pattern::quote)
-                .collect(java.util.stream.Collectors.joining("|"));
-        // Non-identifier boundaries redact `tag=secret` while preserving `tag_name=script` and `x-tag-name=script`.
-        return Pattern.compile(
-                "(?<![A-Za-z0-9_-])(" + labels + ")(?![A-Za-z0-9_-])([\"']?\\s*[:=]\\s*)(?:\"[^\"]*\"|'[^']*'|[^\\s&,;]+)",
-                Pattern.CASE_INSENSITIVE
-        );
-    }
-
     private static String canonical(String key) {
-        return key.toLowerCase(Locale.ROOT).replaceAll("[^a-z0-9]", "");
+        return NON_ALNUM.matcher(key.toLowerCase(Locale.ROOT)).replaceAll("");
     }
 
     private static boolean sensitiveKey(String key, Work work) {
-        String[] parts = key.replaceAll("([a-z0-9])([A-Z])", "$1_$2")
-                .toLowerCase(Locale.ROOT).split("[^a-z0-9]+");
+        String normalized = ACRONYM_BOUNDARY.matcher(key.trim()).replaceAll("$1_$2");
+        normalized = CAMEL_BOUNDARY.matcher(normalized).replaceAll("$1_$2").toLowerCase(Locale.ROOT);
+        String[] parts = NON_ALNUM.split(normalized);
         for (int start = 0; start < parts.length; start++) {
+            if (parts[start].isEmpty()) {
+                continue;
+            }
             StringBuilder joined = new StringBuilder();
             for (int end = start; end < parts.length; end++) {
+                if (parts[end].isEmpty()) {
+                    continue;
+                }
                 joined.append(parts[end]);
                 if (work.policy.keys.contains(joined.toString())) {
                     return true;
@@ -346,33 +361,94 @@ public final class TelemetryPrivacy {
         if (PEM_START.matcher(text).find() && !PEM.matcher(text).find()) {
             return REDACTED;
         }
-        String output = ENCODED_LABEL.matcher(text).find() ? URLDecoder.decode(text, StandardCharsets.UTF_8) : text;
+        String output = scrubPercentEncodedAssignments(text, work);
+        if (scanUrls) {
+            output = scrubUrls(output, work);
+        }
         output = PEM.matcher(output).replaceAll(REDACTED);
         output = HEADER.matcher(output).replaceAll("$1: [REDACTED]");
         output = BEARER.matcher(output).replaceAll("$1 [REDACTED]");
         output = TOKEN.matcher(output).replaceAll(REDACTED);
-        output = work.policy.assignment.matcher(output).replaceAll("$1$2[REDACTED]");
-        if (work.policy.exactAssignment != null) {
-            output = work.policy.exactAssignment.matcher(output).replaceAll("$1$2[REDACTED]");
-        }
+        output = PROVIDER_TOKENS.matcher(output).replaceAll(REDACTED);
+        output = SSN.matcher(output).replaceAll(REDACTED);
+        output = scrubGenericAssignments(output, work);
         Matcher cards = CARD.matcher(output);
-        StringBuffer cardOutput = new StringBuffer();
-        while (cards.find()) {
+        if (!cards.find()) {
+            return output;
+        }
+        StringBuilder cardOutput = new StringBuilder(output.length());
+        do {
             cards.appendReplacement(cardOutput, validCard(cards.group()) ? REDACTED : Matcher.quoteReplacement(cards.group()));
-        }
+        } while (cards.find());
         cards.appendTail(cardOutput);
-        if (!scanUrls) {
-            return cardOutput.toString();
+        return cardOutput.toString();
+    }
+
+    private static String scrubPercentEncodedAssignments(String text, Work work) {
+        if (text.indexOf('%') < 0) {
+            return text;
         }
-        Matcher urls = URL.matcher(cardOutput.toString());
-        StringBuffer urlOutput = new StringBuffer();
-        while (urls.find()) {
+        Matcher matcher = PERCENT_ENCODED_ASSIGNMENT.matcher(text);
+        if (!matcher.find()) {
+            return text;
+        }
+        StringBuilder out = new StringBuilder(text.length());
+        do {
+            String lhs = matcher.group(1);
+            if (sensitiveKey(lhs, work) || exactSensitiveKey(lhs, work)) {
+                String sep = "a".equalsIgnoreCase(matcher.group(2)) ? ":" : "=";
+                matcher.appendReplacement(out, Matcher.quoteReplacement(lhs + sep + REDACTED));
+            } else {
+                matcher.appendReplacement(out, Matcher.quoteReplacement(matcher.group()));
+            }
+        } while (matcher.find());
+        matcher.appendTail(out);
+        return out.toString();
+    }
+
+    private static String scrubUrls(String text, Work work) {
+        if (!text.contains("://")) {
+            return text;
+        }
+        Matcher urls = URL.matcher(text);
+        if (!urls.find()) {
+            return text;
+        }
+        StringBuilder urlOutput = new StringBuilder(text.length());
+        do {
             String candidate = urls.group();
             String raw = candidate.replaceFirst("[).,;]+$", "");
             urls.appendReplacement(urlOutput, Matcher.quoteReplacement(scrubUrl(raw, work) + candidate.substring(raw.length())));
-        }
+        } while (urls.find());
         urls.appendTail(urlOutput);
         return urlOutput.toString();
+    }
+
+    private static String scrubGenericAssignments(String text, Work work) {
+        if (text.indexOf('=') < 0 && text.indexOf(':') < 0) {
+            return text;
+        }
+        Matcher matcher = GENERIC_ASSIGNMENT.matcher(text);
+        if (!matcher.find()) {
+            return text;
+        }
+        StringBuilder out = new StringBuilder(text.length());
+        do {
+            String lhs = matcher.group(1);
+            String sep = matcher.group(2);
+            String rawVal = matcher.group(3);
+            boolean alreadyRedacted = REDACTED.equals(rawVal)
+                    || "\"[REDACTED]\"".equals(rawVal)
+                    || "'[REDACTED]'".equals(rawVal)
+                    || "%5BREDACTED%5D".equals(rawVal);
+            if (!alreadyRedacted && (sensitiveKey(lhs, work) || exactSensitiveKey(lhs, work))) {
+                matcher.appendReplacement(out, Matcher.quoteReplacement(lhs + sep + REDACTED));
+            } else {
+                matcher.appendReplacement(out, Matcher.quoteReplacement(matcher.group()));
+            }
+        } while (matcher.find());
+        matcher.appendTail(out);
+        return out.toString();
     }
 
     private static boolean validCard(String value) {
@@ -423,7 +499,9 @@ public final class TelemetryPrivacy {
                     }
                     pairs.add(URLEncoder.encode(key, StandardCharsets.UTF_8) + "=" + URLEncoder.encode(value, StandardCharsets.UTF_8));
                 }
-                output.append('?').append(String.join("&", pairs));
+                if (!pairs.isEmpty()) {
+                    output.append('?').append(String.join("&", pairs));
+                }
             }
             return output.toString();
         } catch (IllegalArgumentException error) {

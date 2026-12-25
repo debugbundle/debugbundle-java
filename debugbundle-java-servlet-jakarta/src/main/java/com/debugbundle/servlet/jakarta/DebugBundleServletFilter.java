@@ -14,8 +14,6 @@ import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
 import java.io.IOException;
 import java.time.Instant;
-import java.util.ArrayList;
-import java.util.Enumeration;
 import java.util.List;
 import java.util.Map;
 import java.util.function.Supplier;
@@ -181,12 +179,7 @@ public class DebugBundleServletFilter implements Filter {
     }
 
     private Map<String, Object> extractQueryMap(HttpServletRequest request) {
-        Enumeration<String> names = request.getParameterNames();
-        List<String> parameterNames = new ArrayList<>();
-        while (names.hasMoreElements()) {
-            parameterNames.add(names.nextElement());
-        }
-        return DebugBundleWebCapture.queryParameters(parameterNames, request::getParameterValues);
+        return DebugBundleWebCapture.lazyQueryParameters(request.getQueryString());
     }
 
     private long durationMillis(Instant startedAt) {

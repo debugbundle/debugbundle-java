@@ -98,6 +98,49 @@ class DebugBundleWebCaptureTest {
         assertThat(duration).isZero();
     }
 
+    @Test
+    void parseQueryStringDecodesSafelyAndHandlesMultiValueAndMalformedEscapes() {
+        assertThat(DebugBundleWebCapture.parseQueryString(null)).isEmpty();
+        assertThat(DebugBundleWebCapture.parseQueryString("   ")).isEmpty();
+        assertThat(DebugBundleWebCapture.parseQueryString("?")).isEmpty();
+
+        Map<String, Object> parsed = DebugBundleWebCapture.parseQueryString(
+                "?_debug_probe=tok%2F1&tag=a&tag=b&tag=c&q=hello+world&flag&empty=&&=ignored&bad=%ZZ"
+        );
+        assertThat(parsed)
+                .containsEntry("_debug_probe", "tok/1")
+                .containsEntry("tag", List.of("a", "b", "c"))
+                .containsEntry("q", "hello world")
+                .containsEntry("flag", "")
+                .containsEntry("empty", "")
+                .containsEntry("bad", "%ZZ")
+                .doesNotContainKey("");
+    }
+
+    @Test
+    void lazyQueryParametersDeferParsingAcrossSnapshotsUntilAccessed() throws Exception {
+        assertThat(DebugBundleWebCapture.lazyQueryParameters(null)).isEmpty();
+        assertThat(DebugBundleWebCapture.lazyQueryParameters("")).isEmpty();
+
+        Map<String, Object> lazy = DebugBundleWebCapture.lazyQueryParameters("page=2&q=hello+world");
+        Map<String, Object> begun = DebugBundleWebCapture.beginRequestSnapshot("GET", "/items", null, Map.of(), lazy);
+        Map<String, Object> captured = DebugBundleWebCapture.requestSnapshot("GET", "/items", Map.of(), lazy);
+
+        assertThat(begun.get("query")).isSameAs(lazy);
+        assertThat(captured.get("query")).isSameAs(lazy);
+
+        var parsedField = lazy.getClass().getDeclaredField("parsed");
+        parsedField.setAccessible(true);
+        assertThat(parsedField.get(lazy)).isNull();
+
+        assertThat(lazy.isEmpty()).isFalse();
+        assertThat(lazy.size()).isEqualTo(2);
+        assertThat(lazy.containsKey("page")).isTrue();
+        assertThat(lazy.get("q")).isEqualTo("hello world");
+        assertThat(lazy.entrySet()).hasSize(2);
+        assertThat(parsedField.get(lazy)).isNotNull();
+    }
+
         @SuppressWarnings("unchecked")
         private Map<String, Object> objectMap(Object value) {
                 return (Map<String, Object>) value;

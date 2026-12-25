@@ -1,14 +1,21 @@
 package com.debugbundle.sdk.web;
 
+import java.net.URLDecoder;
+import java.nio.charset.StandardCharsets;
 import java.time.Duration;
 import java.time.Instant;
+import java.util.AbstractMap;
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.function.Function;
 
 public final class DebugBundleWebCapture {
+    private static final int MAX_QUERY_PARAMETERS = 256;
+
     private DebugBundleWebCapture() {
     }
 
@@ -133,6 +140,60 @@ public final class DebugBundleWebCapture {
         return query;
     }
 
+    /** Parses a raw HTTP query string safely without touching the servlet request body stream. */
+    @SuppressWarnings("unchecked")
+    public static Map<String, Object> parseQueryString(String queryString) {
+        Map<String, Object> query = new LinkedHashMap<>();
+        if (queryString == null || queryString.isBlank()) {
+            return query;
+        }
+        String normalized = queryString.startsWith("?") ? queryString.substring(1) : queryString;
+        if (normalized.isBlank()) {
+            return query;
+        }
+        int parsedCount = 0;
+        int start = 0;
+        int length = normalized.length();
+        while (start <= length && parsedCount < MAX_QUERY_PARAMETERS) {
+            int amp = normalized.indexOf('&', start);
+            int end = amp >= 0 ? amp : length;
+            if (end > start) {
+                int eq = normalized.indexOf('=', start);
+                String rawKey = (eq >= 0 && eq < end) ? normalized.substring(start, eq) : normalized.substring(start, end);
+                String rawValue = (eq >= 0 && eq < end) ? normalized.substring(eq + 1, end) : "";
+                String key = safeUrlDecode(rawKey);
+                if (!key.isBlank()) {
+                    String value = safeUrlDecode(rawValue);
+                    Object existing = query.get(key);
+                    if (existing == null) {
+                        query.put(key, value);
+                    } else if (existing instanceof List<?> existingList) {
+                        ((List<String>) existingList).add(value);
+                    } else {
+                        List<String> values = new ArrayList<>(2);
+                        values.add((String) existing);
+                        values.add(value);
+                        query.put(key, values);
+                    }
+                    parsedCount++;
+                }
+            }
+            if (amp < 0) {
+                break;
+            }
+            start = amp + 1;
+        }
+        return query;
+    }
+
+    /** Returns a lazy, unmodifiable query map that defers parsing until accessed. */
+    public static Map<String, Object> lazyQueryParameters(String queryString) {
+        if (queryString == null || queryString.isBlank()) {
+            return Map.of();
+        }
+        return new LazyQueryMap(queryString);
+    }
+
     public static long durationMillis(Instant startedAt, Instant endedAt) {
         if (startedAt == null || endedAt == null) {
             return 0L;
@@ -152,10 +213,67 @@ public final class DebugBundleWebCapture {
         return null;
     }
 
+    private static String safeUrlDecode(String raw) {
+        if (raw.isEmpty() || (raw.indexOf('%') < 0 && raw.indexOf('+') < 0)) {
+            return raw;
+        }
+        try {
+            return URLDecoder.decode(raw, StandardCharsets.UTF_8);
+        } catch (IllegalArgumentException ignored) {
+            return raw;
+        }
+    }
+
     private static Map<String, Object> copyMap(Map<String, Object> source) {
+        if (source instanceof LazyQueryMap) {
+            return source;
+        }
         if (source == null || source.isEmpty()) {
             return new LinkedHashMap<>();
         }
         return new LinkedHashMap<>(source);
+    }
+
+    private static final class LazyQueryMap extends AbstractMap<String, Object> {
+        private final String rawQueryString;
+        private volatile Map<String, Object> parsed;
+
+        private LazyQueryMap(String rawQueryString) {
+            this.rawQueryString = rawQueryString;
+        }
+
+        private Map<String, Object> delegate() {
+            Map<String, Object> current = parsed;
+            if (current == null) {
+                current = Collections.unmodifiableMap(parseQueryString(rawQueryString));
+                parsed = current;
+            }
+            return current;
+        }
+
+        @Override
+        public Set<Entry<String, Object>> entrySet() {
+            return delegate().entrySet();
+        }
+
+        @Override
+        public Object get(Object key) {
+            return delegate().get(key);
+        }
+
+        @Override
+        public boolean containsKey(Object key) {
+            return delegate().containsKey(key);
+        }
+
+        @Override
+        public boolean isEmpty() {
+            return delegate().isEmpty();
+        }
+
+        @Override
+        public int size() {
+            return delegate().size();
+        }
     }
 }

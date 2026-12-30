@@ -4,6 +4,10 @@ All notable changes to this project will be documented in this file.
 
 ## [Unreleased]
 
+## [3.4.2] - 2026-12-30
+
+- Restore `maven-war-plugin` to `3.4.0` in WildFly smoke POMs.
+
 ## [3.4.1] - 2026-12-30
 
 - Unwrap `ServletException` causes safely and skip standard non-`ErrorResponse` 4xx Spring client exceptions in `DebugBundleExceptionResolver`, while explicitly keeping `ConversionNotSupportedException` (HTTP 500) captured.

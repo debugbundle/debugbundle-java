@@ -4,6 +4,12 @@ All notable changes to this project will be documented in this file.
 
 ## [Unreleased]
 
+## [3.4.1] - 2026-12-30
+
+- Unwrap `ServletException` causes safely and skip standard non-`ErrorResponse` 4xx Spring client exceptions in `DebugBundleExceptionResolver`, while explicitly keeping `ConversionNotSupportedException` (HTTP 500) captured.
+- Skip `captureException` in Jakarta and Javax `DebugBundleServletFilter` only when the response is already committed with a 4xx status, inside a fail-open `try/catch`.
+- Handle blank `getSimpleName()` on anonymous `Throwable` subclasses in `EventFactory.safeThrowableMessage`.
+
 ## [3.4.0] - 2026-12-25
 
 - Expand mandatory telemetry privacy redaction to cover database/broker connection strings, provider tokens, RSA PEM private keys, acronym-style compound sensitive keys, valid SSNs, and percent-encoded assignments, verified against the updated privacy conformance corpus.

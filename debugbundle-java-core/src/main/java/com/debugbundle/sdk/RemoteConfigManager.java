@@ -68,7 +68,7 @@ final class RemoteConfigManager {
                     EvidenceDeliveryState.url(RemoteConfigEndpoint.fromIngestionEndpoint(config.endpoint())),
                     config.projectToken(),
                     "@debugbundle/sdk-java",
-                    "3.4.0",
+                    "3.4.1",
                     remoteConfigEtag,
                     config.requestTimeout()
             ));

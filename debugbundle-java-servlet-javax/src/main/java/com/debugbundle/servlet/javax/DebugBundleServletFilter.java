@@ -61,13 +61,24 @@ public class DebugBundleServletFilter implements Filter {
             filterChain.doFilter(servletRequest, servletResponse);
         } catch (RuntimeException | ServletException | IOException error) {
             if (request.getAttribute(DebugBundleServletRequestAttributes.EXCEPTION_CAPTURED) == null) {
-                safeCaptureException(request, error, buildContext(request, response, startedAt));
+                if (!isCommittedClientError(response)) {
+                    safeCaptureException(request, error, buildContext(request, response, startedAt));
+                }
                 request.setAttribute(DebugBundleServletRequestAttributes.EXCEPTION_CAPTURED, Boolean.TRUE);
             }
             throw error;
         } finally {
             safeCaptureRequest(request, response, startedAt);
             safeEndRequest(request, requestScope);
+        }
+    }
+
+    private static boolean isCommittedClientError(HttpServletResponse response) {
+        try {
+            int status = response.getStatus();
+            return response.isCommitted() && status >= 400 && status < 500;
+        } catch (RuntimeException ignored) {
+            return false;
         }
     }
 

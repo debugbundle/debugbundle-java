@@ -165,6 +165,38 @@ class DebugBundleWebErrorAdaptersTest {
                 Map.of("errors", List.of("Relay request body could not be read.")));
     }
 
+    @Test
+    void exceptionResolverSkips4xxClientInputAndServletWrappedHttpExceptions() {
+        RecordingClient client = new RecordingClient(false);
+        DebugBundleExceptionResolver resolver = new DebugBundleExceptionResolver(client);
+
+        MockHttpServletRequest badJsonRequest = new MockHttpServletRequest("POST", "/v1/security/events");
+        resolver.resolveException(
+                badJsonRequest,
+                new org.springframework.mock.web.MockHttpServletResponse(),
+                null,
+                new org.springframework.http.converter.HttpMessageNotReadableException("bad json", (org.springframework.http.HttpInputMessage) null)
+        );
+
+        jakarta.servlet.ServletException wrapped400 = new jakarta.servlet.ServletException(
+                new org.springframework.web.server.ResponseStatusException(org.springframework.http.HttpStatus.BAD_REQUEST, "invalid")
+        );
+        assertThat(DebugBundleExceptionResolver.isClientHttpError(wrapped400)).isTrue();
+        assertThat(client.exceptions).isEmpty();
+
+        // ConversionNotSupportedException extends TypeMismatchException but maps to HTTP 500 in Spring.
+        org.springframework.beans.ConversionNotSupportedException conversion500 =
+                new org.springframework.beans.ConversionNotSupportedException("value", Integer.class, null);
+        assertThat(DebugBundleExceptionResolver.isClientHttpError(conversion500)).isFalse();
+        resolver.resolveException(
+                new MockHttpServletRequest("GET", "/convert"),
+                new org.springframework.mock.web.MockHttpServletResponse(),
+                null,
+                conversion500
+        );
+        assertThat(client.exceptions).containsExactly(conversion500);
+    }
+
     private static MockHttpServletRequest request(String method) {
         MockHttpServletRequest request = new MockHttpServletRequest(method, "/debugbundle/browser");
         request.setRemoteAddr("127.0.0.3");

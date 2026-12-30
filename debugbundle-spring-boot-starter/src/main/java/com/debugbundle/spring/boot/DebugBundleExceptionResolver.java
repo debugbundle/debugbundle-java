@@ -39,30 +39,72 @@ public class DebugBundleExceptionResolver implements HandlerExceptionResolver, O
         return null;
     }
 
+    private static final java.util.Set<String> EXCLUDED_SERVER_ERROR_TYPES = java.util.Set.of(
+            "org.springframework.beans.ConversionNotSupportedException"
+    );
+
+    private static final java.util.Set<String> KNOWN_CLIENT_ERROR_TYPES = java.util.Set.of(
+            "org.springframework.http.converter.HttpMessageNotReadableException",
+            "org.springframework.beans.TypeMismatchException",
+            "org.springframework.validation.BindException",
+            "org.springframework.security.access.AccessDeniedException"
+    );
+
     /**
-     * Routine 4xx Spring HTTP exceptions (ResponseStatusException, ErrorResponse, and
-     * @ResponseStatus(4xx)) flow through request_event + capture policy rather than opening
-     * backend_exception incidents directly.
+     * Routine 4xx Spring HTTP exceptions (ResponseStatusException, ErrorResponse,
+     * @ResponseStatus(4xx), and standard 4xx client-input exceptions, including
+     * ServletException wrappers) flow through request_event + capture policy rather
+     * than opening backend_exception incidents directly.
      */
     static boolean isClientHttpError(Throwable ex) {
         if (ex == null) {
             return false;
         }
         try {
-            if (ex instanceof ErrorResponse errorResponse) {
-                int status = errorResponse.getStatusCode().value();
-                return status >= 400 && status < 500;
-            }
-            ResponseStatus responseStatus = AnnotatedElementUtils.findMergedAnnotation(
-                    ex.getClass(),
-                    ResponseStatus.class
-            );
-            if (responseStatus != null) {
-                int status = responseStatus.code().value();
-                return status >= 400 && status < 500;
+            Throwable current = ex;
+            for (int depth = 0; current != null && depth < 8; depth++) {
+                if (isDirectClientHttpError(current)) {
+                    return true;
+                }
+                if (current instanceof jakarta.servlet.ServletException servletException) {
+                    Throwable next = servletException.getRootCause();
+                    if (next == null) {
+                        next = servletException.getCause();
+                    }
+                    if (next == current) {
+                        break;
+                    }
+                    current = next;
+                } else {
+                    break;
+                }
             }
         } catch (RuntimeException | LinkageError ignored) {
             return false;
+        }
+        return false;
+    }
+
+    private static boolean isDirectClientHttpError(Throwable ex) {
+        if (ex instanceof ErrorResponse errorResponse) {
+            int status = errorResponse.getStatusCode().value();
+            return status >= 400 && status < 500;
+        }
+        ResponseStatus responseStatus = AnnotatedElementUtils.findMergedAnnotation(
+                ex.getClass(),
+                ResponseStatus.class
+        );
+        if (responseStatus != null) {
+            int status = responseStatus.code().value();
+            return status >= 400 && status < 500;
+        }
+        for (Class<?> cls = ex.getClass(); cls != null && cls != Object.class; cls = cls.getSuperclass()) {
+            if (EXCLUDED_SERVER_ERROR_TYPES.contains(cls.getName())) {
+                return false;
+            }
+            if (KNOWN_CLIENT_ERROR_TYPES.contains(cls.getName())) {
+                return true;
+            }
         }
         return false;
     }

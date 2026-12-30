@@ -14,7 +14,7 @@ import java.util.function.Supplier;
 final class EventFactory {
     private static final String SCHEMA_VERSION = "2026-03-01";
     private static final String SDK_NAME = "@debugbundle/sdk-java";
-    private static final String SDK_VERSION = "3.4.0";
+    private static final String SDK_VERSION = "3.4.1";
 
     private final DebugBundleConfig config;
     private final Set<String> sensitiveFields;
@@ -359,12 +359,19 @@ final class EventFactory {
     private String safeThrowableMessage(Throwable error) {
         try {
             String message = error.getMessage();
-            if (message == null || message.isBlank()) return error.getClass().getSimpleName();
+            if (message == null || message.isBlank()) return fallbackThrowableName(error);
             String safe = (String) TelemetryPrivacy.protect(message, privacyPolicy);
             return safe.length() <= 4_096 ? safe : safe.substring(0, 4_096);
         } catch (Throwable ignored) {
-            return error.getClass().getSimpleName();
+            return fallbackThrowableName(error);
         }
+    }
+
+    private String fallbackThrowableName(Throwable error) {
+        String simple = error.getClass().getSimpleName();
+        if (simple != null && !simple.isBlank()) return simple;
+        String name = error.getClass().getName();
+        return name != null && !name.isBlank() ? name : "Throwable";
     }
 
     private Map<String, Object> requestPayload(Map<String, Object> request) {
